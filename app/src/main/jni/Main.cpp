@@ -1,12 +1,3 @@
-static bool g_IsTarget = false;
-static bool IsTargetProcess() {
-    FILE* f = fopen("/proc/self/cmdline", "r");
-    if (!f) return false;
-    char buf[256] = {0};
-    fread(buf, 1, sizeof(buf) - 1, f);
-    fclose(f);
-    return strstr(buf, "com.innersloth.spacemafia") != nullptr;
-}
 #include <jni.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -42,6 +33,8 @@ static bool IsTargetProcess() {
     fclose(f);
     return strstr(buf, "com.innersloth.spacemafia") != nullptr;
 }
+
+static bool g_UnlockCosmetics = false;
 
 /////////////////////////////////////////////////////////////////////////////
 // Login / session state (file-scope)                                      //
@@ -850,8 +843,6 @@ EGLBoolean _eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
 /////////////////////////////////////////////////////////////////////////////
 using KittyScanner::RegisterNativeFn;
 ProcMap il2cppMap;
-
-static bool g_UnlockCosmetics = false;
 
 void* (*orig_GetUnlockedPets)(void* instance) = nullptr;
 void* (*orig_GetUnlockedHats)(void* instance) = nullptr;
