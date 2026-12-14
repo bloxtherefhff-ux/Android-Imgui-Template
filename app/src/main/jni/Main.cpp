@@ -24,6 +24,16 @@
 
 #define TARGET_LIB oxorany("libil2cpp.so")
 
+static bool g_IsTarget = false;
+static bool IsTargetProcess() {
+    FILE* f = fopen("/proc/self/cmdline", "r");
+    if (!f) return false;
+    char buf[256] = {0};
+    fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    return strstr(buf, "com.innersloth.spacemafia") != nullptr;
+}
+
 /////////////////////////////////////////////////////////////////////////////
 // Login / session state (file-scope)                                      //
 /////////////////////////////////////////////////////////////////////////////
@@ -143,6 +153,9 @@ void ShowLoginSuccess() {
 EGLBoolean (*orig_eglSwapBuffers)(EGLDisplay dpy, EGLSurface surface);
 
 EGLBoolean _eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
+
+    if (!g_IsTarget)
+        return orig_eglSwapBuffers ? orig_eglSwapBuffers(dpy, surface) : EGL_FALSE;
 
     /* Update drawable dimensions each frame */
     eglQuerySurface(dpy, surface, EGL_WIDTH,  &glWidth);
@@ -571,12 +584,12 @@ EGLBoolean _eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
                         ImVec2(0, tabContentHeight), false, ImGuiWindowFlags_None);
 
                     if (TabMenu == 1) {
-                        static bool example1 = false, example2 = false;
+                        static bool example2 = false;
                         if (ImGui::BeginTable(OBFUSCATE("##split_table1"), 2, ImGuiTableFlags_BordersInnerV)) {
                             ImGui::TableNextRow();
                             ImGui::TableSetColumnIndex(0);
                             {
-                                ImGui::Checkbox(OBFUSCATE("Example 1"), &example1);
+                                ImGui::Checkbox(OBFUSCATE("Unlock Cosmetics"), &g_UnlockCosmetics);
                             }
                             ImGui::TableSetColumnIndex(1);{
                                 ImGui::Checkbox(OBFUSCATE("Example 2"), &example2);
@@ -829,6 +842,27 @@ EGLBoolean _eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
 using KittyScanner::RegisterNativeFn;
 ProcMap il2cppMap;
 
+static bool g_UnlockCosmetics = false;
+
+void* (*orig_GetUnlockedPets)(void* instance) = nullptr;
+void* (*orig_GetUnlockedHats)(void* instance) = nullptr;
+void* (*orig_GetUnlockedSkins)(void* instance) = nullptr;
+void* (*orig_GetUnlockedVisors)(void* instance) = nullptr;
+void* (*orig_GetUnlockedNamePlates)(void* instance) = nullptr;
+
+#define UNLOCK_FN(NAME, OFF) \
+void* hooked_##NAME(void* instance) { \
+    if (instance && g_UnlockCosmetics) \
+        return *(void**)((uintptr_t)instance + OFF); \
+    return orig_##NAME ? orig_##NAME(instance) : nullptr; \
+}
+
+UNLOCK_FN(GetUnlockedPets,       0x48)
+UNLOCK_FN(GetUnlockedHats,       0x50)
+UNLOCK_FN(GetUnlockedSkins,      0x58)
+UNLOCK_FN(GetUnlockedVisors,     0x60)
+UNLOCK_FN(GetUnlockedNamePlates, 0x68)
+
 void* Init_Thread(void*) {
     int       retryCount = 0;
     const int maxRetries = 10;
@@ -843,8 +877,12 @@ void* Init_Thread(void*) {
     if (!il2cppMap.isValid()) return nullptr;
 
     Attach();
-    /* Place game hooks here, e.g.:
-       HOOK(0x1234567, CW::Common::GetTouch, CW::Common::orig_GetTouch); */
+
+    HOOK(0x204ac6c, hooked_GetUnlockedPets,       orig_GetUnlockedPets);
+    HOOK(0x204ae78, hooked_GetUnlockedHats,       orig_GetUnlockedHats);
+    HOOK(0x204aec4, hooked_GetUnlockedSkins,      orig_GetUnlockedSkins);
+    HOOK(0x204b0d0, hooked_GetUnlockedVisors,     orig_GetUnlockedVisors);
+    HOOK(0x204b2dc, hooked_GetUnlockedNamePlates, orig_GetUnlockedNamePlates);
 
     return nullptr;
 }
@@ -904,6 +942,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     JNIEnv* env = nullptr;
     if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK)
         return JNI_ERR;
+
+    g_IsTarget = IsTargetProcess();
 
     /* Hook ANativeWindow size queries to track surface dimensions */
     Tools::Hook(
