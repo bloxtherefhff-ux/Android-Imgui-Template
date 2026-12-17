@@ -152,12 +152,24 @@ void ShowLoginSuccess() {
     ImGui::End();
 }
 
+void* Init_Thread(void*);
+
 EGLBoolean (*orig_eglSwapBuffers)(EGLDisplay dpy, EGLSurface surface);
 
 EGLBoolean _eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
 
-    if (!g_IsTarget)
+    static int isTarget = -1;
+    if (isTarget == -1) isTarget = IsTargetProcess() ? 1 : 0;
+    if (!isTarget)
         return orig_eglSwapBuffers ? orig_eglSwapBuffers(dpy, surface) : EGL_FALSE;
+
+    static bool initStarted = false;
+    if (isTarget && !initStarted) {
+        initStarted = true;
+        pthread_t initThread;
+        if (pthread_create(&initThread, nullptr, Init_Thread, nullptr) == 0)
+            pthread_detach(initThread);
+    }
 
     /* Update drawable dimensions each frame */
     eglQuerySurface(dpy, surface, EGL_WIDTH,  &glWidth);
@@ -216,6 +228,8 @@ EGLBoolean _eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
         ImGui_ImplOpenGL3_Init(OBFUSCATE("#version 300 es"));
         ImGui::GetStyle().ScaleAllSizes(3.0f);
         LoadSaveLoadMenu();
+        HideIcon = false;
+        Volume   = true;
         setup = true;
     }
 
@@ -956,10 +970,15 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
         DobbySymbolResolver("/system/lib64/libEGL.so", "eglSwapBuffers"),
         (void*)_eglSwapBuffers, (void**)&orig_eglSwapBuffers);
 
-    usleep(5000 * 1000);
-    pthread_t initThread;
-    if (pthread_create(&initThread, nullptr, Init_Thread, nullptr) == 0)
-        pthread_detach(initThread);
-
     return JNI_VERSION_1_6;
+}
+
+extern "C" JNIEXPORT void JNICALL zygisk_module_entry(void* api, JNIEnv* env) {
+    static bool entered = false;
+    if (entered) return;
+    entered = true;
+    JavaVM* vm = nullptr;
+    if (env && env->GetJavaVM(&vm) == JNI_OK) {
+        JNI_OnLoad(vm, nullptr);
+    }
 }
