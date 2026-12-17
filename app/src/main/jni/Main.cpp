@@ -958,6 +958,9 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
         return JNI_ERR;
 
     g_IsTarget = IsTargetProcess();
+    if (!g_IsTarget) {
+        return JNI_VERSION_1_6;
+    }
 
     /* Hook ANativeWindow size queries to track surface dimensions */
     Tools::Hook(
