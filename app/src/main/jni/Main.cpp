@@ -794,21 +794,16 @@ void* Init_Thread(void*) {
 }
 
 /////////////////////////////////////////////////////////////////////////////
-// JNI_OnLoad                                                             //
+// Constructor — installs EGL hook ONLY inside target process              //
 /////////////////////////////////////////////////////////////////////////////
-JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
-    jvm = vm;
-    srand(time(nullptr));
-
-    JNIEnv* env = nullptr;
-    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK)
-        return JNI_ERR;
+__attribute__((constructor))
+static void on_module_load() {
+    if (!IsTargetProcess()) return;
 
     static bool hooked = false;
-    if (hooked) return JNI_VERSION_1_6;
+    if (hooked) return;
     hooked = true;
 
-    // Keep libEGL loaded in Zygote so the hook survives fork into app processes.
     static void* egl_handle = nullptr;
     if (!egl_handle) {
         egl_handle = dlopen("/system/lib64/libEGL.so", RTLD_NOW | RTLD_GLOBAL);
@@ -820,7 +815,14 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
             Tools::Hook(sym, (void*)_eglSwapBuffers, (void**)&orig_eglSwapBuffers);
         }
     }
+}
 
+/////////////////////////////////////////////////////////////////////////////
+// JNI_OnLoad — only sets jvm, no hooks                                    //
+/////////////////////////////////////////////////////////////////////////////
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
+    jvm = vm;
+    srand(time(nullptr));
     return JNI_VERSION_1_6;
 }
 
